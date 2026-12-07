@@ -5,6 +5,7 @@ ntopng checks of the compat suite: the ZMQ export of softflowd -v ntopng.
 import argparse
 import json
 import os
+import select
 import shutil
 import signal
 import socket
@@ -96,6 +97,30 @@ def _zmq_read_frame(sock: socket.socket) -> Tuple[int, bytes]:
     else:
         size = _zmq_recv_exact(sock, 1)[0]
     return flags, _zmq_recv_exact(sock, size)
+
+
+def _zmq_parse_frames(buf: bytes) -> List[Tuple[int, bytes]]:
+    """Split buf into ZMTP frames; a frame cut off at the end of buf is dropped."""
+    frames: List[Tuple[int, bytes]] = []
+    pos, end = 0, len(buf)
+    while pos < end:
+        flags = buf[pos]
+        pos += 1
+        if flags & 0x02:
+            if pos + 8 > end:
+                break
+            size = struct.unpack("!Q", buf[pos:pos + 8])[0]
+            pos += 8
+        else:
+            if pos + 1 > end:
+                break
+            size = buf[pos]
+            pos += 1
+        if pos + size > end:
+            break
+        frames.append((flags, buf[pos:pos + size]))
+        pos += size
+    return frames
 
 
 def _zmq_sub_handshake(conn: socket.socket) -> None:
@@ -268,24 +293,53 @@ def ntopng_export(daemon: str, dialect: str, pcap: str,
             conn.settimeout(15)
             _zmq_sub_handshake(conn)
             time.sleep(0.5)
-            proc.stdin.write(data[24:])
+            # A ZMQ PUB socket keeps at most 1000 messages (ZMQ_SNDHWM, the default) for a
+            # subscriber that does not read them, and drops the rest.  Messages that are
+            # compared byte for byte must not be dropped.  Writing the whole pcap first and
+            # reading afterwards let softflowd export thousands of messages that nobody read,
+            # and which messages were dropped (from 1000, 1500, ... on) depended on the load
+            # of the machine.  So the pcap goes into the pipe in small blocks, and what has
+            # arrived is read after every block, so softflowd is never far ahead of the reader.
+            conn.settimeout(0)
+            chunks: List[bytes] = []
+            state = {"last_rx": time.time()}
+
+            def drain() -> bool:
+                """Read what has arrived; True at the end of the connection."""
+                while True:
+                    try:
+                        got = conn.recv(1 << 20)
+                    except (BlockingIOError, InterruptedError):
+                        return False
+                    except OSError:
+                        return True
+                    if not got:
+                        return True
+                    chunks.append(got)
+                    state["last_rx"] = time.time()
+
+            fd = proc.stdin.fileno()
+            body = memoryview(data)[24:]
+            eof = False
+            for start in range(0, len(body), 1024):
+                block = body[start:start + 1024]
+                while block:
+                    block = block[os.write(fd, block):]
+                # Give softflowd and its ZeroMQ thread a moment to send what the block made.
+                if select.select([conn], [], [], 0.001)[0]:
+                    eof = drain() or eof
             proc.stdin.close()
-            conn.settimeout(0.5)
-            parts: List[bytes] = []
-            last_rx, deadline = time.time(), time.time() + 120
-            while time.time() < deadline:
-                try:
-                    flags, body = _zmq_read_frame(conn)
-                except socket.timeout:
-                    if time.time() - last_rx > (1 if proc.poll() is not None else 5):
-                        break
-                    continue
-                except EOFError:
+            deadline = time.time() + 120
+            while time.time() < deadline and not eof:
+                if select.select([conn], [], [], 0.2)[0]:
+                    eof = drain()
+                elif time.time() - state["last_rx"] > (1 if proc.poll() is not None else 5):
                     break
-                last_rx = time.time()
+            parts: List[bytes] = []
+            for flags, frame in _zmq_parse_frames(b"".join(chunks)):
                 if flags & 0x04:  # command, for example PING
                     continue
-                parts.append(body)
+                parts.append(frame)
                 if not flags & 0x01:
                     messages.append(parts)
                     parts = []
