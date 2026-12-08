@@ -14,8 +14,15 @@ import urllib.request
 from typing import List, Optional, Sequence, Tuple
 
 
-# Project root directory (this script lives in tools/)
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The directory of these programs, wherever the repository is cloned and whatever it is named
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# The top directory of softflowd: the parent of the directory of these programs.  It is where the
+# programs look for the C, C++ and Rust versions to build or to run when no binary is given
+# (./softflowd, cpp/, rust/), which is the layout of softflowd with its submodules.  Give the
+# binaries (--a, --b, --ctl-a, --ctl-b and --skip-build) to run the programs from a clone of their
+# own; nothing else depends on this directory.
+PROJECT_ROOT = os.path.dirname(TOOLS_DIR)
 
 
 # ==========================================================================

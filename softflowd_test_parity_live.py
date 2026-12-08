@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Tuple
 
 import softflowd_test_helper as helper
 from softflowd_test_helper import (
-    PROJECT_ROOT,
+    TOOLS_DIR,
     parity_can_capture_lo,
     parse_gauge,
     print_cyan,
@@ -373,7 +373,7 @@ def parity_statistics(a_daemon: str, b_daemon: str, pcap: str) -> bool:
     with open(pcap, "rb") as f:
         data = f.read()
     ipv6 = os.path.join(helper.SUITE_TMP_DIR, "stat_v6.pcap")
-    subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools", "gen_ci_smoke_pcap.py"), "-6", ipv6],
+    subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "gen_ci_smoke_pcap.py"), "-6", ipv6],
                    check=True, stdout=subprocess.DEVNULL)
     nonip, short = bytearray(data[:24]), bytearray(data[:24])
     off, n = 24, 0

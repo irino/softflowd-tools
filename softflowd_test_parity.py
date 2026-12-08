@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Tuple
 
 import softflowd_test_helper as helper
-from softflowd_test_helper import PROJECT_ROOT, parity_loopback_pcap, print_green, print_red, print_yellow
+from softflowd_test_helper import TOOLS_DIR, parity_loopback_pcap, print_green, print_red, print_yellow
 
 
 # ==========================================================================
@@ -88,11 +88,11 @@ def parity_make_pcaps(directory: str) -> Dict[str, str]:
     """smoke (240 packets, 40 flows), smoke6 (the same flows over IPv6), vlan (802.1Q tags and MACs),
     slow (10 s apart), many (600 flows), loopback (the same address at both ends)."""
     smoke = os.path.join(directory, "smoke.pcap")
-    subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools", "gen_ci_smoke_pcap.py"),
+    subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "gen_ci_smoke_pcap.py"),
                     smoke], check=True, stdout=subprocess.DEVNULL)
     # IPv6 (TCP, UDP and ICMPv6), so that the Biflow records of IPv6 are compared too.
     smoke6 = os.path.join(directory, "smoke6.pcap")
-    subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools", "gen_ci_smoke_pcap.py"),
+    subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "gen_ci_smoke_pcap.py"),
                     "-6", smoke6], check=True, stdout=subprocess.DEVNULL)
     with open(smoke, "rb") as f:
         data = f.read()

@@ -19,6 +19,7 @@ import softflowd_test_helper as helper
 from softflowd_test_helper import (
     HTTP_PCAP_URL,
     PROJECT_ROOT,
+    TOOLS_DIR,
     V6_HTTP_PCAP_URL,
     build_c,
     copy_binaries,
@@ -523,8 +524,7 @@ def ntopng_step(args: argparse.Namespace, build_dir: str) -> bool:
     # Many flows: the export is split into several messages.
     many = 3000
     expected: Dict[str, int] = {}
-    if subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools",
-                                                    "gen_ci_smoke_pcap.py"),
+    if subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "gen_ci_smoke_pcap.py"),
                        "-n", str(many), gen], stdout=subprocess.DEVNULL).returncode == 0:
         pcaps.append((f"{many} flows", gen))
         expected[f"{many} flows"] = many

@@ -6,7 +6,7 @@ Standard library only.  Runs `softflowd_test.py --strict` (or reads a saved log)
 every difference it reports:
 
   accepted  a difference that is kept on purpose (gate_expected.json, status "accepted")
-  open      a known difference that is tracked in rust/doc/DIFFERENCES-FROM-C.*.md
+  open      a known difference that is tracked in the differences document of the version under test
   UNEXPECTED anything else: the gate fails
   STALE     an entry of gate_expected.json that no line matched: the difference is fixed,
             so the patch that fixed it has to delete the entry (the gate fails)
@@ -19,12 +19,14 @@ Usage:
   tools/softflowd_test_gate.py       [GATE OPTIONS] [-- COMPAT OPTIONS]
 
 Gate options:
-  --expected FILE   accepted/open differences (default: gate_expected.json next to this script)
+  --expected FILE   accepted/open differences (default: gate_expected.json in --rust-dir if it has
+                    one, else the one next to this script)
   --from-log FILE   read the output of an earlier run instead of running the suite
   --report FILE     write a JSON report
   --rust-dir DIR    also run cargo fmt --check, clippy -D warnings and cargo test in DIR
   --docs FILE       the differences document that the entries are checked against (default:
-                    rust/doc/DIFFERENCES-FROM-C.en.md; "none" skips the check)
+                    doc/DIFFERENCES-FROM-C.en.md in --rust-dir, else rust/doc/ of the directory
+                    above this script; "none" skips the check, as does a default not found)
   --allow-stale     a stale entry is a warning, not a failure
 
 Compat options are passed to softflowd_test.py; --strict is added.  Example (Rust against C):
@@ -53,9 +55,8 @@ def split_args(argv):
 
 
 def parse_gate_args(argv):
-    opts = {"expected": os.path.join(HERE, "gate_expected.json"), "from_log": None,
-            "report": None, "rust_dir": None, "allow_stale": False,
-            "docs": os.path.join(HERE, "..", "rust", "doc", "DIFFERENCES-FROM-C.en.md")}
+    opts = {"expected": None, "from_log": None, "report": None, "rust_dir": None,
+            "allow_stale": False, "docs": None}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -67,6 +68,24 @@ def parse_gate_args(argv):
         else:
             raise SystemExit(f"gate: unknown option {a}")
         i += 1
+    return default_paths(opts)
+
+
+def default_paths(opts):
+    """The files that the gate reads when they are not given.  The version under test (--rust-dir)
+    may keep its own list of differences and its own document, so that it can change without a
+    change here; the files that come with these programs are the fallback."""
+    rust_dir = opts["rust_dir"]
+    if opts["expected"] is None:
+        found = [os.path.join(d, "gate_expected.json") for d in ([rust_dir] if rust_dir else []) + [HERE]]
+        opts["expected"] = next((p for p in found if os.path.isfile(p)), found[-1])
+    if opts["docs"] is None:
+        found = [os.path.join(rust_dir, "doc", "DIFFERENCES-FROM-C.en.md")] if rust_dir else []
+        found.append(os.path.join(HERE, "..", "rust", "doc", "DIFFERENCES-FROM-C.en.md"))
+        opts["docs"] = next((p for p in found if os.path.isfile(p)), "none")
+        if opts["docs"] == "none":
+            print("gate: no differences document found (--docs FILE gives one); the check of the "
+                  "document is skipped", file=sys.stderr)
     return opts
 
 

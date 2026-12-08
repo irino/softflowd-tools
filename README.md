@@ -26,6 +26,32 @@ this in one file.  `softflowd_test.py` is its former `compat`,
 `softflowd_bench.py` its former `bench` and `softflowd_collector.py` its former
 `collect` (which was also its default; the default is now `compat`).
 
+## Where to run them
+
+The repository can be cloned anywhere, under any name (`tools/` in softflowd and its
+submodules, `softflowd-tools` on its own), and the programs find each other by their own
+location. What depends on the layout of the
+[softflowd](https://github.com/irino/softflowd) repository (with its submodules) is where they
+look for the versions under test when no binary is given: `./softflowd`, `cpp/` and `rust/` of
+the directory above this one (`PROJECT_ROOT` in `softflowd_test_helper.py`).
+
+- **Binaries built anywhere**: give `--a`, `--b`, `--ctl-a` and `--ctl-b` to
+  `softflowd_test.py` (and `--skip-build`; `--ntopng-bin` and `--ntopng-cpp-bin` for the ntopng
+  step; `--c`, `--cpp` and `--rust` to `collector_regress.py`). Nothing is then read from the
+  directory above. The CI of softflowd-cpp and rsoftflowd works this way.
+- **No binaries**: `softflowd_test.py` builds the C, C++ and Rust versions itself, so this
+  repository has to be `tools/` of a softflowd clone with its submodules.
+- **The gate** (`softflowd_test_gate.py`): `--rust-dir DIR` runs `cargo fmt --check`, clippy and
+  `cargo test` in DIR, and reads `gate_expected.json` and `doc/DIFFERENCES-FROM-C.en.md` from DIR
+  when they are there. A version under test that no longer follows the C version in every point
+  (the Rust version, for example) can keep its own list of accepted differences and its own
+  document in its repository, and change them without a change here. Without them the
+  `gate_expected.json` of this repository is used, and `rust/doc/` of the directory above if it has
+  the document; with no document the check of its rows is skipped (`--docs FILE` gives one,
+  `--docs none` skips it).
+- **The generators** `gen_usage_rs.py` and `gen_cli_parity_cases.py` write into `rust/` by default:
+  give `--out` (and `--c`, or `--a` and `--b`) to write elsewhere.
+
 ## Flow collectors
 
 Four collectors print the NetFlow v1, v5, v9 and IPFIX flows that arrive on a UDP port.  The
