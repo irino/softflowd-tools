@@ -72,6 +72,22 @@ PARITY_ARGS = {
     "10": [[], ["-m", "5"], ["-t", "maxlife=1", "-m", "7"],
            ["--max-l4-payload-size", "1024"], ["--max-l4-payload-size", "3000"]] + MATRIX_ARGS,
 }
+# The pcaps that are not run with all of PARITY_ARGS: only the options that change what the pcap
+# is meant to show.  mpls is about the MPLS label stack (IE 70-79 of -v 9 and -v 10, which follow
+# the fields of -b; -T decides whether the VLAN id is in the flow key; -x is the number of labels):
+# -x 1, 2 and 10 are the bounds, and no -x is the default of 0.
+PARITY_PCAP_ARGS = {
+    "mpls": {
+        "1": [[]],
+        "5": [[], ["-x", "2"]],
+        "9": [[], ["-x", "1"], ["-x", "2"], ["-x", "10"], ["-b", "-x", "2"], ["-b", "-x", "10"],
+              ["-T", "ether", "-x", "2"], ["-T", "vlan", "-x", "2"], ["-T", "full", "-x", "2"],
+              ["-T", "full", "-b", "-x", "10"]],
+        "10": [[], ["-x", "1"], ["-x", "2"], ["-x", "10"], ["-b", "-x", "2"], ["-b", "-x", "10"],
+               ["-T", "ether", "-x", "2"], ["-T", "vlan", "-x", "2"], ["-T", "full", "-x", "2"],
+               ["-T", "full", "-b", "-x", "10"]],
+    },
+}
 PARITY_DEBUG_ARGS = [[], ["-m", "5"], ["-m", "7", "-t", "maxlife=1"], ["-m", "100"],
                      ["-m", "3", "-t", "maxlife=2"]]
 PARITY_DEBUG_RE = re.compile(
@@ -84,9 +100,47 @@ PARITY_CTL_FLOWS = ["statistics", "dump-flows", "timeouts", "expire-all", "stati
                     "dump-flows", "delete-all", "statistics"]
 
 
+def parity_mpls_pcap(smoke: bytes, smoke6: bytes) -> bytes:
+    """The packets of smoke and smoke6 (a flow is 6 packets), each flow with a label stack of its
+    own between the Ethernet header (or an 802.1Q tag) and the IP header.
+
+    The number of labels of flow f is [1, 2, 3, 10, 11][f % 5], and the flows with f % 4 == 3 have
+    an 802.1Q tag before the labels.  The S bit is set in the last label only.  The label, the
+    Exp bits and the TTL depend on f and on the place in the stack.  In the flows with f % 2 == 0
+    the TTL falls by 1 with every packet of the flow (the labels differ in the TTL only), and in
+    the flows with f % 8 == 7 the label goes up by 1 from the 4th packet on (the IP header
+    is the same).  Nothing is random."""
+    def packets(data: bytes):
+        off = 24
+        while off < len(data):
+            ts, us, caplen, origlen = struct.unpack("<IIII", data[off:off + 16])
+            yield ts, us, origlen, data[off + 16:off + 16 + caplen]
+            off += 16 + caplen
+
+    out = bytearray(smoke[:24])
+    for n, (v4, v6) in enumerate(zip(packets(smoke), packets(smoke6))):
+        f, k = divmod(n, 6)
+        for ts, us, origlen, pkt in (v4, v6):
+            stack = b""
+            depth = [1, 2, 3, 10, 11][f % 5]
+            for i in range(depth):
+                label = (0x12345 + f * 0x111 + i * 0x1001 + (k // 3 if f % 8 == 7 else 0)) & 0xFFFFF
+                exp = (f + i) % 8
+                ttl = (64 - i - (k if f % 2 == 0 else 0)) & 0xFF
+                stack += struct.pack(">I", label << 12 | exp << 9 | (1 if i == depth - 1 else 0) << 8 | ttl)
+            if f % 4 == 3:
+                head = pkt[:12] + struct.pack(">HHH", 0x8100, 100 + f, 0x8847)
+            else:
+                head = pkt[:12] + struct.pack(">H", 0x8847)
+            frame = head + stack + pkt[14:]
+            out += struct.pack("<IIII", ts, us, len(frame), origlen + len(frame) - len(pkt)) + frame
+    return bytes(out)
+
+
 def parity_make_pcaps(directory: str) -> Dict[str, str]:
     """smoke (240 packets, 40 flows), smoke6 (the same flows over IPv6), vlan (802.1Q tags and MACs),
-    slow (10 s apart), many (600 flows), loopback (the same address at both ends)."""
+    slow (10 s apart), many (600 flows), loopback (the same address at both ends), mpls (smoke and
+    smoke6 with 1, 2, 3, 10 and 11 MPLS labels, and with an 802.1Q tag before them)."""
     smoke = os.path.join(directory, "smoke.pcap")
     subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "gen_ci_smoke_pcap.py"),
                     smoke], check=True, stdout=subprocess.DEVNULL)
@@ -136,6 +190,11 @@ def parity_make_pcaps(directory: str) -> Dict[str, str]:
     paths["loopback"] = os.path.join(directory, "loopback.pcap")
     with open(paths["loopback"], "wb") as f:
         f.write(parity_loopback_pcap(data[:24]))
+    with open(smoke6, "rb") as f:
+        data6 = f.read()
+    paths["mpls"] = os.path.join(directory, "mpls.pcap")
+    with open(paths["mpls"], "wb") as f:
+        f.write(parity_mpls_pcap(data, data6))
     return paths
 
 
@@ -184,7 +243,7 @@ def parity_jobs(pcaps: Dict[str, str]) -> List[Tuple[str, str, str, List[str]]]:
     """Every case of the byte for byte step: (name of the pcap, pcap, export version, options)."""
     return [(name, pcap, version, extra)
             for name, pcap in pcaps.items()
-            for version, arg_sets in PARITY_ARGS.items()
+            for version, arg_sets in PARITY_PCAP_ARGS.get(name, PARITY_ARGS).items()
             for extra in arg_sets]
 
 

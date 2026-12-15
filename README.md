@@ -183,6 +183,13 @@ Step 6 runs every pcap of the step (`smoke`, `smoke6`, `vlan`, `slow`, `many`,
 are printed in order. All of them are compared datagram by datagram (for IPFIX, differing bytes within a span
 of 4 bytes, the process id of the options record, are ignored).
 
+The `mpls` pcap (the flows of `smoke` and `smoke6` with 1, 2, 3, 10 and 11 MPLS
+labels, some of them behind an 802.1Q tag; the TTL differs from packet to packet in
+some flows and the label in others) is run only with the options that change its
+output (`PARITY_PCAP_ARGS`): 23 runs in all.  `-v 9` and `-v 10` have 10 option sets
+each (no `-x`, `-x 1`, `-x 2`, `-x 10`, and `-x 2` or `-x 10` with `-b` and with
+`-T ether|vlan|full`), `-v 5` has 2 and `-v 1` has 1.
+
 `--save-golden DIR` writes the datagrams that B exports for every one of these
 cases into DIR and stops, and `--check-golden DIR` compares B with them and
 stops; neither needs `--a`. There is one file per case, named by the case text
