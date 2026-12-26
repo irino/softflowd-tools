@@ -39,9 +39,20 @@ T_SRC6, T_DST6 = 27, 28
 T_ICMP4, T_ICMP6 = 32, 139
 T_FLOW_START_MS, T_FLOW_END_MS = 152, 153
 T_SYSTEM_INIT_MS = 160
+PEN_REVERSE = 29305  # reverse elements of a biflow (RFC 5103)
 
 IP_TYPES = {T_SRC4: 4, T_DST4: 4, T_SRC6: 16, T_DST6: 16}
 IPPROTO_ICMP, IPPROTO_ICMPV6 = 1, 58
+
+
+def _enterprise_name(pen: int, number: int) -> str:
+    """Name in the x column: the reverse direction of a biflow (RFC 5103) is
+    rpkt, rbyt, rflg, rtos or r<number>, others are e<pen>.<number>."""
+    if pen != PEN_REVERSE:
+        return "e%d.%d" % (pen, number)
+    names = {T_PACKETS: "rpkt", T_OCTETS: "rbyt", T_TCP_FLAGS: "rflg",
+             T_TOS: "rtos"}
+    return names.get(number, "r%d" % number)
 
 
 def _value(raw: bytes) -> str:
@@ -244,9 +255,14 @@ class Decoder:
             for _ in range(nfields):
                 ie, flen = struct.unpack("!HH", body[off:off + 4])
                 off += 4
+                ftype = ie & 0x7FFF
                 if ie & 0x8000:
-                    off += 4  # enterprise number; the field is kept as "type"
-                specs.append((ie & 0x7FFF, flen))
+                    # An enterprise element is not the IANA one with the same
+                    # number: its type is (enterprise number, number).
+                    pen = struct.unpack("!I", body[off:off + 4])[0]
+                    ftype = (pen, ftype)
+                    off += 4
+                specs.append((ftype, flen))
             self._templates[(10, exporter, domain, tid)] = {
                 "options": options, "fields": specs}
 
@@ -308,7 +324,9 @@ class Decoder:
             elif ftype == T_FLOW_END_MS and len(raw) == 8:
                 flow["last_ms"] = int.from_bytes(raw, "big")
             else:
-                extra["t%d" % ftype] = _value(raw)
+                name = (_enterprise_name(*ftype) if isinstance(ftype, tuple)
+                        else "t%d" % ftype)
+                extra[name] = _value(raw)
         if icmp is not None and flow["pr"] in (IPPROTO_ICMP, IPPROTO_ICMPV6):
             flow["dp"] = icmp  # nfdump shows type * 256 + code here
         elif icmp is not None:
