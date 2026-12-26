@@ -85,6 +85,9 @@ class Decoder:
 
     # -- public ------------------------------------------------------------
 
+    #: Source port of the datagrams given to feed() next.
+    source_port = 0
+
     def feed(self, data: bytes, exporter: str = "") -> List[dict]:
         """Decode one datagram; returns a list of flow dicts."""
         self.notes = []
@@ -213,6 +216,9 @@ class Decoder:
     # -- IPFIX -------------------------------------------------------------
 
     def _ipfix(self, data: bytes, exporter: str) -> List[dict]:
+        # An IPFIX Template belongs to its Transport Session, which over UDP
+        # includes the source port (RFC 7011 section 8).
+        exporter = "%s %d" % (exporter, self.source_port)
         _ver, length, export_time, seq, domain = struct.unpack(
             "!HHIII", data[:16])
         self.last_header = {"version": 10, "seq": seq}
@@ -537,6 +543,7 @@ def collect_main() -> int:
     try:
         while True:
             data, addr = sink_sock.recvfrom(65535)
+            dec.source_port = addr[1]
             if args.text:
                 out, err = datagram_to_text(dec, data, addr[0])
                 for line in err:
