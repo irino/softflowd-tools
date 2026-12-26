@@ -249,6 +249,10 @@ class Decoder:
         while off + 4 <= len(body):
             tid, nfields = struct.unpack("!HH", body[off:off + 4])
             off += 4
+            # A Template Withdrawal has no field.  It is ignored: only UDP is
+            # received (RFC 7011 section 8.4).
+            if nfields == 0:
+                continue
             if options:
                 off += 2  # scope field count; scope fields are ordinary specs
             specs = []
