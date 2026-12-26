@@ -508,8 +508,8 @@ def collect_main() -> int:
         epilog="See also softflowd_test.py (backward compatibility test) and "
                "softflowd_bench.py (export benchmark); softflowd_test_suite.py "
                "runs all three.")
-    ap.add_argument("-p", "--port", type=int, default=2055,
-                    help="UDP port to listen on (default: 2055)")
+    ap.add_argument("-p", "--port", type=int, default=4739,
+                    help="UDP port to listen on (default: 4739)")
     ap.add_argument("-b", "--bind", default=None,
                     help="address to listen on (default: 127.0.0.1, or ::1 "
                          "with -6)")
