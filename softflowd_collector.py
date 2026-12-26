@@ -172,6 +172,8 @@ class Decoder:
             fsid, flen = struct.unpack("!HH", data[off:off + 4])
             if flen < 4:
                 break
+            if off + flen > len(data):
+                raise ValueError("set passes the end of the packet")
             body = data[off + 4:off + flen]
             if fsid == 0:
                 self._v9_templates(body, exporter, domain, options=False)
@@ -224,11 +226,15 @@ class Decoder:
         self.last_header = {"version": 10, "seq": seq}
         flows: List[dict] = []
         off = 16
-        end = min(length, len(data))
+        # A message whose lengths do not agree is discarded as a whole
+        # (RFC 7011 section 9.1).
+        if length < 16 or length > len(data):
+            raise ValueError("bad message length")
+        end = length
         while off + 4 <= end:
             sid, slen = struct.unpack("!HH", data[off:off + 4])
-            if slen < 4:
-                break
+            if slen < 4 or off + slen > end:
+                raise ValueError("bad set length")
             body = data[off + 4:off + slen]
             if sid in (2, 3):
                 self._ipfix_templates(body, exporter, domain, options=sid == 3)
@@ -288,9 +294,11 @@ class Decoder:
     def _records(body: bytes, specs: List[Tuple[int, int]]):
         """Yield each record of a data set as a list of (type, raw bytes)."""
         fixed = sum(flen for _t, flen in specs if flen != 0xFFFF)
-        variable = any(flen == 0xFFFF for _t, flen in specs)
+        # Each variable length field takes at least one octet of a record.
+        variable = sum(flen == 0xFFFF for _t, flen in specs)
         off = 0
-        while off + fixed <= len(body) and (fixed or variable):
+        # What is left and is shorter than any record is padding.
+        while off + fixed + variable <= len(body) and (fixed or variable):
             rec = []
             for ftype, flen in specs:
                 if flen == 0xFFFF:  # IPFIX variable-length field (RFC 7011)
@@ -299,6 +307,8 @@ class Decoder:
                     if flen == 255:
                         flen = struct.unpack("!H", body[off:off + 2])[0]
                         off += 2
+                if off + flen > len(body):
+                    raise ValueError("record passes the end of its set")
                 rec.append((ftype, body[off:off + flen]))
                 off += flen
             yield rec
@@ -551,7 +561,13 @@ def collect_main() -> int:
                 for line in out:
                     print(line, flush=True)
                 continue
-            for flow in dec.feed(data, addr[0]):
+            flows = dec.feed(data, addr[0])
+            # Say why a datagram was discarded (RFC 7011 section 9.1).
+            if dec.last_header is None:
+                for note in dec.notes:
+                    print("%s %s" % (text_timestamp(), note), file=sys.stderr,
+                          flush=True)
+            for flow in flows:
                 print(",".join(flow_to_row(flow)), flush=True)
     except KeyboardInterrupt:
         return 0
